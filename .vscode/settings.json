@@ -1,0 +1,7 @@
+
+{
+    "python.defaultInterpreterPath": "D:\\CloudSense-AI\\backend\\venv\\Scripts\\python.exe",
+    "python.analysis.extraPaths": [
+        "${workspaceFolder}/backend"
+    ]
+}

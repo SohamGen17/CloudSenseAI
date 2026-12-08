@@ -2,6 +2,17 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.core.database import engine, Base
+
+# Import models so SQLAlchemy registers their tables
+from app.models.user import User
+from app.models.organization import Organization
+from app.models.machine import Machine, MachineType
+
+# Create database tables
+Base.metadata.create_all(bind=engine)
+
+
 app = FastAPI(
     title="CloudSense-AI API",
     description="Industrial Predictive Maintenance Platform",
@@ -21,8 +32,7 @@ app.add_middleware(
 def home():
     return {
         "message": "Welcome to CloudSense-AI",
-        "status": "online",
-        "version": "1.0.0"
+        "status": "online"
     }
 
 
@@ -30,5 +40,5 @@ def home():
 def health_check():
     return {
         "status": "healthy",
-        "service": "CloudSense-AI"
+        "database": "configured"
     }

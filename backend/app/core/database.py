@@ -2,7 +2,6 @@
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-# SQLite database
 DATABASE_URL = "sqlite:///./cloudsense.db"
 
 engine = create_engine(
@@ -19,7 +18,6 @@ SessionLocal = sessionmaker(
 Base = declarative_base()
 
 
-# Database session dependency
 def get_db():
     db = SessionLocal()
     try:
