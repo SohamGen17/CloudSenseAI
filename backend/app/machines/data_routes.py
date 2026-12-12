@@ -26,6 +26,11 @@ from app.models.prediction import Prediction
 from app.models.alert import Alert
 
 from sqlalchemy import desc
+from datetime import datetime, timezone
+
+from sqlalchemy import desc, func
+
+import math
 
 from app.ml.anomaly_detection import (
     train_machine_model,
@@ -46,6 +51,8 @@ router = APIRouter(
 class PredictionRequest(BaseModel):
     sensor_values: dict[str, float]
 
+class AlertStatusRequest(BaseModel):
+    status: str
 
 # =====================================================
 # 1. HISTORICAL CSV UPLOAD
@@ -435,4 +442,345 @@ def get_company_alerts(
             }
             for alert in alerts
         ]
+    }
+
+
+@router.patch("/alerts/{alert_id}/status")
+def update_alert_status(
+    alert_id: int,
+    data: AlertStatusRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    allowed_statuses = ["ACKNOWLEDGED", "RESOLVED"]
+
+    new_status = data.status.strip().upper()
+
+    if new_status not in allowed_statuses:
+        raise HTTPException(
+            status_code=400,
+            detail="Status must be ACKNOWLEDGED or RESOLVED"
+        )
+
+    alert = (
+        db.query(Alert)
+        .filter(
+            Alert.id == alert_id,
+            Alert.organization_id == current_user.organization_id
+        )
+        .first()
+    )
+
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alert not found")
+
+    if alert.status == "RESOLVED":
+        raise HTTPException(
+            status_code=400,
+            detail="Resolved alerts cannot be updated"
+        )
+
+    now = datetime.now(timezone.utc)
+
+    if new_status == "ACKNOWLEDGED":
+        if alert.status != "OPEN":
+            raise HTTPException(
+                status_code=400,
+                detail="Only OPEN alerts can be acknowledged"
+            )
+        alert.status = "ACKNOWLEDGED"
+        alert.acknowledged_at = now
+
+    elif new_status == "RESOLVED":
+        if alert.status not in ["OPEN", "ACKNOWLEDGED"]:
+            raise HTTPException(
+                status_code=400,
+                detail="Alert cannot be resolved in its current state"
+            )
+        alert.status = "RESOLVED"
+        alert.resolved_at = now
+
+    db.commit()
+    db.refresh(alert)
+
+    return {
+        "message": "Alert status updated successfully",
+        "alert_id": alert.id,
+        "status": alert.status,
+        "acknowledged_at": alert.acknowledged_at,
+        "resolved_at": alert.resolved_at
+    }
+
+@router.post("/machines/{machine_id}/telemetry")
+def ingest_telemetry(
+    machine_id: int,
+    data: PredictionRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    # Verify machine ownership
+    machine = (
+        db.query(Machine)
+        .filter(
+            Machine.id == machine_id,
+            Machine.organization_id == current_user.organization_id
+        )
+        .first()
+    )
+
+    if not machine:
+        raise HTTPException(status_code=404, detail="Machine not found")
+
+    # Validate sensor parameters
+    if set(data.sensor_values.keys()) != set(machine.parameters.keys()):
+        raise HTTPException(
+            status_code=400,
+            detail="Sensor parameters do not match machine configuration"
+        )
+
+    if not all(math.isfinite(value) for value in data.sensor_values.values()):
+        raise HTTPException(
+            status_code=400,
+            detail="Sensor values must be finite numbers"
+        )
+
+    try:
+        # Run anomaly detection
+        result = predict_anomaly(machine_id, data.sensor_values)
+
+        now = datetime.now(timezone.utc)
+
+        # Save incoming sensor reading
+        reading = SensorReading(
+            organization_id=current_user.organization_id,
+            machine_id=machine_id,
+            readings=data.sensor_values,
+            recorded_at=now
+        )
+
+        # Save prediction
+        prediction_record = Prediction(
+            organization_id=current_user.organization_id,
+            machine_id=machine_id,
+            prediction=result["prediction"],
+            anomaly_score=result["anomaly_score"],
+            sensor_values=json.dumps(data.sensor_values),
+            predicted_at=now
+        )
+
+        db.add(reading)
+        db.add(prediction_record)
+        db.flush()
+
+        # Automatically generate alert for anomalies
+        alert_record = None
+
+        if result["prediction"] == "ANOMALY":
+            alert_record = Alert(
+                organization_id=current_user.organization_id,
+                machine_id=machine_id,
+                prediction_id=prediction_record.id,
+                severity="HIGH",
+                message=(
+                    f"Anomaly detected in {machine.name}. "
+                    f"Anomaly score: {result['anomaly_score']}"
+                ),
+                status="OPEN"
+            )
+
+            db.add(alert_record)
+
+        db.commit()
+        db.refresh(prediction_record)
+
+        if alert_record:
+            db.refresh(alert_record)
+
+        return {
+            "message": "Telemetry received and processed successfully",
+            "machine_id": machine_id,
+            "machine_name": machine.name,
+            "reading_id": reading.id,
+            "prediction_id": prediction_record.id,
+            **result,
+            "alert_generated": alert_record is not None,
+            "alert_id": alert_record.id if alert_record else None
+        }
+
+    except FileNotFoundError as error:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(error))
+
+    except Exception as error:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=str(error))
+
+@router.get("/dashboard/summary")
+def get_dashboard_summary(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    org_id = current_user.organization_id
+
+    total_machines = db.query(Machine).filter(
+        Machine.organization_id == org_id
+    ).count()
+
+    active_machines = db.query(Machine).filter(
+        Machine.organization_id == org_id,
+        Machine.status == "active"
+    ).count()
+
+    total_readings = db.query(SensorReading).filter(
+        SensorReading.organization_id == org_id
+    ).count()
+
+    total_predictions = db.query(Prediction).filter(
+        Prediction.organization_id == org_id
+    ).count()
+
+    normal_predictions = db.query(Prediction).filter(
+        Prediction.organization_id == org_id,
+        Prediction.prediction == "NORMAL"
+    ).count()
+
+    anomaly_predictions = db.query(Prediction).filter(
+        Prediction.organization_id == org_id,
+        Prediction.prediction == "ANOMALY"
+    ).count()
+
+    open_alerts = db.query(Alert).filter(
+        Alert.organization_id == org_id,
+        Alert.status == "OPEN"
+    ).count()
+
+    acknowledged_alerts = db.query(Alert).filter(
+        Alert.organization_id == org_id,
+        Alert.status == "ACKNOWLEDGED"
+    ).count()
+
+    resolved_alerts = db.query(Alert).filter(
+        Alert.organization_id == org_id,
+        Alert.status == "RESOLVED"
+    ).count()
+
+    return {
+        "organization_id": org_id,
+        "machine_metrics": {
+            "total_machines": total_machines,
+            "active_machines": active_machines,
+            "inactive_machines": total_machines - active_machines
+        },
+        "telemetry_metrics": {
+            "total_readings": total_readings
+        },
+        "prediction_metrics": {
+            "total_predictions": total_predictions,
+            "normal_predictions": normal_predictions,
+            "anomaly_predictions": anomaly_predictions
+        },
+        "alert_metrics": {
+            "open_alerts": open_alerts,
+            "acknowledged_alerts": acknowledged_alerts,
+            "resolved_alerts": resolved_alerts
+        }
+    }
+
+
+@router.get("/dashboard/prediction-trends")
+def get_prediction_trends(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    predictions = (
+        db.query(Prediction)
+        .filter(
+            Prediction.organization_id == current_user.organization_id
+        )
+        .order_by(Prediction.predicted_at.asc())
+        .all()
+    )
+
+    trends = {}
+
+    for prediction in predictions:
+        date_key = prediction.predicted_at.strftime("%Y-%m-%d")
+
+        if date_key not in trends:
+            trends[date_key] = {
+                "date": date_key,
+                "normal": 0,
+                "anomaly": 0,
+                "total": 0
+            }
+
+        if prediction.prediction == "NORMAL":
+            trends[date_key]["normal"] += 1
+        elif prediction.prediction == "ANOMALY":
+            trends[date_key]["anomaly"] += 1
+
+        trends[date_key]["total"] += 1
+
+    return {
+        "total_days": len(trends),
+        "trends": list(trends.values())
+    }
+
+
+@router.get("/dashboard/machine-analytics")
+def get_machine_analytics(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    machines = (
+        db.query(Machine)
+        .filter(Machine.organization_id == current_user.organization_id)
+        .all()
+    )
+
+    analytics = []
+
+    for machine in machines:
+        total_readings = db.query(SensorReading).filter(
+            SensorReading.machine_id == machine.id,
+            SensorReading.organization_id == current_user.organization_id
+        ).count()
+
+        total_predictions = db.query(Prediction).filter(
+            Prediction.machine_id == machine.id,
+            Prediction.organization_id == current_user.organization_id
+        ).count()
+
+        normal_predictions = db.query(Prediction).filter(
+            Prediction.machine_id == machine.id,
+            Prediction.organization_id == current_user.organization_id,
+            Prediction.prediction == "NORMAL"
+        ).count()
+
+        anomaly_predictions = db.query(Prediction).filter(
+            Prediction.machine_id == machine.id,
+            Prediction.organization_id == current_user.organization_id,
+            Prediction.prediction == "ANOMALY"
+        ).count()
+
+        open_alerts = db.query(Alert).filter(
+            Alert.machine_id == machine.id,
+            Alert.organization_id == current_user.organization_id,
+            Alert.status == "OPEN"
+        ).count()
+
+        analytics.append({
+            "machine_id": machine.id,
+            "machine_name": machine.name,
+            "status": machine.status,
+            "total_readings": total_readings,
+            "total_predictions": total_predictions,
+            "normal_predictions": normal_predictions,
+            "anomaly_predictions": anomaly_predictions,
+            "open_alerts": open_alerts
+        })
+
+    return {
+        "total_machines": len(machines),
+        "machines": analytics
     }
