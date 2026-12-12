@@ -55,3 +55,26 @@ if __name__ == "__main__":
         print("Created sensor_readings table.")
     else:
         print("sensor_readings table already exists.")
+
+
+    # Migration 4: Create predictions table
+    from app.models.prediction import Prediction
+
+    inspector = inspect(engine)
+
+    if "predictions" not in inspector.get_table_names():
+        Prediction.__table__.create(bind=engine)
+        print("Created predictions table.")
+    else:
+        print("predictions table already exists.")
+
+            # Migration 5: Create alerts table
+    from app.models.alert import Alert
+
+    inspector = inspect(engine)
+
+    if "alerts" not in inspector.get_table_names():
+        Alert.__table__.create(bind=engine)
+        print("Created alerts table.")
+    else:
+        print("alerts table already exists.")

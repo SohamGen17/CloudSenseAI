@@ -21,6 +21,10 @@ from app.models.reading import SensorReading
 
 from app.machines.data_routes import router as data_router
 
+from app.models.prediction import Prediction
+
+from app.models.alert import Alert
+
 # Create missing database tables
 Base.metadata.create_all(bind=engine)
 
