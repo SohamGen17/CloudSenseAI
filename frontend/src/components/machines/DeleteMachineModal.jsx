@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertCircle, AlertTriangle, Trash2, X } from "lucide-react";
 import toast from "react-hot-toast";
 import { extractApiError } from "../../api/axios";
@@ -9,6 +9,7 @@ export default function DeleteMachineModal({
   onClose,
   onDeleted,
 }) {
+  const cancelBtnRef = useRef(null);
   const [deleting, setDeleting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
@@ -16,8 +17,22 @@ export default function DeleteMachineModal({
     if (machine) {
       setErrorMessage("");
       setDeleting(false);
+      const focusTimer = setTimeout(() => {
+        cancelBtnRef.current?.focus();
+      }, 50);
+
+      function handleKeyDown(event) {
+        if (event.key === "Escape" && !deleting) {
+          onClose();
+        }
+      }
+      document.addEventListener("keydown", handleKeyDown);
+      return () => {
+        clearTimeout(focusTimer);
+        document.removeEventListener("keydown", handleKeyDown);
+      };
     }
-  }, [machine]);
+  }, [machine, deleting, onClose]);
 
   if (!machine) return null;
 
@@ -104,6 +119,7 @@ export default function DeleteMachineModal({
 
           <div className="flex items-center justify-end gap-2.5 border-t border-slate-800 pt-4">
             <button
+              ref={cancelBtnRef}
               type="button"
               onClick={onClose}
               disabled={deleting}

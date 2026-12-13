@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Check, Cpu, X } from "lucide-react";
 import toast from "react-hot-toast";
 import { extractApiError } from "../../api/axios";
@@ -6,6 +6,7 @@ import { getMachineTypes, registerMachine } from "../../api/machineApi";
 import { formatParamLabel } from "../../utils/formatters";
 
 export default function RegisterMachineModal({ isOpen, onClose, onCreated }) {
+  const nameInputRef = useRef(null);
   const [machineTypes, setMachineTypes] = useState([]);
   const [loadingTypes, setLoadingTypes] = useState(false);
 
@@ -14,6 +15,26 @@ export default function RegisterMachineModal({ isOpen, onClose, onCreated }) {
   const [selectedParams, setSelectedParams] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const focusTimer = setTimeout(() => {
+      nameInputRef.current?.focus();
+    }, 50);
+
+    function handleKeyDown(event) {
+      if (event.key === "Escape" && !submitting) {
+        onClose();
+      }
+    }
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      clearTimeout(focusTimer);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isOpen, submitting, onClose]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -169,6 +190,7 @@ export default function RegisterMachineModal({ isOpen, onClose, onCreated }) {
               Machine Identifier / Name
             </label>
             <input
+              ref={nameInputRef}
               id="machine-name-input"
               type="text"
               value={name}

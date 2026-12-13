@@ -20,6 +20,13 @@ export async function registerMachine(payload) {
   return response.data;
 }
 
+export async function updateMachineStatus(machineId, status) {
+  const response = await apiClient.patch(`/machines/${machineId}/status`, {
+    status,
+  });
+  return response.data;
+}
+
 export async function deleteMachine(machineId) {
   const response = await apiClient.delete(`/machines/${machineId}`);
   return response.data;

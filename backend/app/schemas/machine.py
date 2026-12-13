@@ -22,6 +22,10 @@ class MachineCreate(BaseModel):
     parameters: dict[str, str]
 
 
+class MachineStatusUpdate(BaseModel):
+    status: str
+
+
 class MachineResponse(BaseModel):
     id: int
     name: str

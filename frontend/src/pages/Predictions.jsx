@@ -5,28 +5,47 @@ import {
   AlertTriangle,
   BellRing,
   CheckCircle2,
+  Copy,
   Cpu,
   Gauge,
   Radio,
   RefreshCw,
+  RotateCcw,
   Send,
   Thermometer,
   Zap,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { Link, useOutletContext, useSearchParams } from "react-router-dom";
+import {
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { getAlerts } from "../api/alertApi";
 import { extractApiError } from "../api/axios";
 import { getMachines } from "../api/machineApi";
 import { getMachinePredictions, sendTelemetry } from "../api/telemetryApi";
 import {
+  ChartSkeleton,
   EmptyState,
   ErrorState,
   LoadingState,
+  TableSkeleton,
 } from "../components/common/StateFeedback";
 import StatusBadge from "../components/common/StatusBadge";
 import PageHeader from "../components/layout/PageHeader";
-import { formatDateTime, formatParamLabel } from "../utils/formatters";
+import {
+  formatDateTime,
+  formatParamLabel,
+  formatRelativeTime,
+} from "../utils/formatters";
 
 const SENSOR_ICONS = {
   temperature: Thermometer,
@@ -35,6 +54,8 @@ const SENSOR_ICONS = {
   vibration: Activity,
   rpm: Radio,
 };
+
+const TRACE_COLORS = ["#3B82F6", "#06B6D4", "#22C55E", "#F59E0B", "#A855F7"];
 
 export default function Predictions() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -49,11 +70,14 @@ export default function Predictions() {
   const [machineAlerts, setMachineAlerts] = useState([]);
   const [sensorInputs, setSensorInputs] = useState({});
   const [latestSubmission, setLatestSubmission] = useState(null);
+  const [hiddenTraces, setHiddenTraces] = useState({});
 
   const [loadingMachines, setLoadingMachines] = useState(true);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [autoPoll, setAutoPoll] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState(null);
+  const [, setClockTick] = useState(0);
 
   const [error, setError] = useState("");
   const [submitError, setSubmitError] = useState("");
@@ -100,6 +124,7 @@ export default function Predictions() {
       nextInputs[paramKey] = "";
     }
     setSensorInputs(nextInputs);
+    setHiddenTraces({});
     setLatestSubmission(null);
     setSubmitError("");
   }, [selectedMachine]);
@@ -120,6 +145,7 @@ export default function Predictions() {
           (a) => String(a.machine_id) === String(selectedMachineId)
         );
         setMachineAlerts(filteredAlerts);
+        setLastSyncedAt(new Date().toISOString());
       } catch (err) {
         if (!silent) {
           toast.error(
@@ -139,15 +165,37 @@ export default function Predictions() {
     }
   }, [selectedMachineId, fetchMachineTelemetryData]);
 
-  // Optional live backend polling (fetches real API records only, never fabricates data)
+  // Visibility-aware 5s polling (fetches real API records only, never fabricates data)
   useEffect(() => {
     if (!autoPoll || !selectedMachineId) return;
+
     const interval = setInterval(() => {
-      fetchMachineTelemetryData(true);
-      refreshGlobalAlerts?.();
+      if (document.visibilityState === "visible") {
+        fetchMachineTelemetryData(true);
+        refreshGlobalAlerts?.();
+      }
     }, 5000);
-    return () => clearInterval(interval);
+
+    function handleVisibilityChange() {
+      if (document.visibilityState === "visible") {
+        fetchMachineTelemetryData(true);
+        refreshGlobalAlerts?.();
+      }
+    }
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
   }, [autoPoll, selectedMachineId, fetchMachineTelemetryData, refreshGlobalAlerts]);
+
+  // Refresh "Last synced Xs ago" display smoothly
+  useEffect(() => {
+    if (!lastSyncedAt) return;
+    const timer = setInterval(() => setClockTick((t) => t + 1), 5000);
+    return () => clearInterval(timer);
+  }, [lastSyncedAt]);
 
   function handleMachineChange(nextId) {
     setSelectedMachineId(nextId);
@@ -158,6 +206,41 @@ export default function Predictions() {
     setSensorInputs((prev) => ({
       ...prev,
       [paramKey]: value,
+    }));
+  }
+
+  const latestPrediction = predictions[0] || null;
+  const latestAlert = machineAlerts[0] || null;
+  const parameterEntries = useMemo(
+    () => Object.entries(selectedMachine?.parameters || {}),
+    [selectedMachine]
+  );
+
+  function handlePopulateFromLatest() {
+    if (!latestPrediction?.sensor_values || !selectedMachine) return;
+    const filled = {};
+    for (const [paramKey] of parameterEntries) {
+      const val = latestPrediction.sensor_values[paramKey];
+      filled[paramKey] = val !== undefined && val !== null ? String(val) : "";
+    }
+    setSensorInputs(filled);
+    setSubmitError("");
+    toast.success("Populated inputs from latest recorded reading");
+  }
+
+  function handleClearInputs() {
+    const cleared = {};
+    for (const [paramKey] of parameterEntries) {
+      cleared[paramKey] = "";
+    }
+    setSensorInputs(cleared);
+    setSubmitError("");
+  }
+
+  function toggleTrace(paramKey) {
+    setHiddenTraces((prev) => ({
+      ...prev,
+      [paramKey]: !prev[paramKey],
     }));
   }
 
@@ -219,11 +302,20 @@ export default function Predictions() {
     }
   }
 
-  const latestPrediction = predictions[0] || null;
-  const latestAlert = machineAlerts[0] || null;
-  const parameterEntries = Object.entries(selectedMachine?.parameters || {});
+  const telemetryChartData = useMemo(() => {
+    return [...predictions]
+      .slice(0, 30)
+      .reverse()
+      .map((item) => ({
+        id: `#${item.prediction_id}`,
+        score: item.anomaly_score,
+        prediction: item.prediction,
+        ...(item.sensor_values || {}),
+      }));
+  }, [predictions]);
 
-  const displayedPrediction = latestSubmission?.prediction || latestPrediction?.prediction;
+  const displayedPrediction =
+    latestSubmission?.prediction || latestPrediction?.prediction;
   const displayedScore =
     latestSubmission?.anomaly_score !== undefined
       ? latestSubmission.anomaly_score
@@ -234,9 +326,14 @@ export default function Predictions() {
       <PageHeader
         eyebrow="Real-Time Inference"
         title="Live Telemetry Monitoring"
-        subtitle="Inspect live machine sensor telemetry, submit manual test vectors, and track Isolation Forest anomaly scores."
+        subtitle="Inspect live machine sensor telemetry, plot multi-sensor streams, submit test vectors, and track Isolation Forest scores."
         actions={
           <>
+            {lastSyncedAt && (
+              <span className="hidden sm:inline-flex items-center rounded-lg bg-[#0D1422] border border-slate-800 px-3 py-2 font-mono text-[11px] text-slate-400">
+                Synced {formatRelativeTime(lastSyncedAt)}
+              </span>
+            )}
             <button
               type="button"
               onClick={() => setAutoPoll((prev) => !prev)}
@@ -401,10 +498,183 @@ export default function Predictions() {
             </div>
           </section>
 
+          {/* Live Multi-Sensor Stream & Anomaly Score Charts */}
+          <section className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+            <div className="xl:col-span-7 industrial-card p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-[#F8FAFC]">
+                    Multi-Sensor Telemetry Stream
+                  </h2>
+                  <p className="text-xs text-[#94A3B8]">
+                    Recent sensor readings across configured channels (click a
+                    pill to isolate traces)
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {parameterEntries.map(([paramKey], idx) => {
+                    const color = TRACE_COLORS[idx % TRACE_COLORS.length];
+                    const isHidden = Boolean(hiddenTraces[paramKey]);
+                    return (
+                      <button
+                        key={paramKey}
+                        type="button"
+                        onClick={() => toggleTrace(paramKey)}
+                        className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition-opacity ${
+                          isHidden
+                            ? "border-slate-800 bg-[#080D18] text-slate-500 opacity-55"
+                            : "border-slate-700 bg-[#080D18] text-slate-200"
+                        }`}
+                      >
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: color }}
+                        />
+                        {formatParamLabel(paramKey)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="h-64 w-full">
+                {loadingHistory ? (
+                  <ChartSkeleton heightClass="h-64" />
+                ) : telemetryChartData.length === 0 ? (
+                  <EmptyState
+                    icon={Activity}
+                    title="No sensor stream yet"
+                    description="Submit telemetry below or run your simulator to visualize live sensor curves."
+                  />
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart
+                      data={telemetryChartData}
+                      margin={{ top: 8, right: 12, left: -12, bottom: 0 }}
+                    >
+                      <CartesianGrid
+                        stroke="rgba(148, 163, 184, 0.1)"
+                        strokeDasharray="3 3"
+                        vertical={false}
+                      />
+                      <XAxis
+                        dataKey="id"
+                        stroke="#64748B"
+                        tick={{ fill: "#94A3B8", fontSize: 11 }}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        stroke="#64748B"
+                        tick={{ fill: "#94A3B8", fontSize: 11 }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "#0D1422",
+                          borderColor: "rgba(148, 163, 184, 0.25)",
+                          borderRadius: "8px",
+                          fontSize: "12px",
+                          color: "#F8FAFC",
+                        }}
+                      />
+                      <Legend wrapperStyle={{ fontSize: "11px" }} />
+                      {parameterEntries.map(([paramKey, unit], idx) =>
+                        hiddenTraces[paramKey] ? null : (
+                          <Line
+                            key={paramKey}
+                            type="monotone"
+                            dataKey={paramKey}
+                            name={`${formatParamLabel(paramKey)} (${unit})`}
+                            stroke={TRACE_COLORS[idx % TRACE_COLORS.length]}
+                            strokeWidth={2}
+                            dot={{ r: 2.5 }}
+                            activeDot={{ r: 4.5 }}
+                          />
+                        )
+                      )}
+                    </LineChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </div>
+
+            <div className="xl:col-span-5 industrial-card p-5">
+              <div className="mb-3">
+                <h2 className="text-sm font-semibold text-[#F8FAFC]">
+                  Anomaly Score Timeline
+                </h2>
+                <p className="text-xs text-[#94A3B8]">
+                  Decision boundary at 0.0 (below 0 triggers ANOMALY alerts)
+                </p>
+              </div>
+
+              <div className="h-64 w-full">
+                {loadingHistory ? (
+                  <ChartSkeleton heightClass="h-64" />
+                ) : telemetryChartData.length === 0 ? (
+                  <EmptyState
+                    icon={Gauge}
+                    title="No score timeline"
+                    description="Isolation Forest scores will chart automatically as readings arrive."
+                  />
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart
+                      data={telemetryChartData}
+                      margin={{ top: 8, right: 12, left: -12, bottom: 0 }}
+                    >
+                      <CartesianGrid
+                        stroke="rgba(148, 163, 184, 0.1)"
+                        strokeDasharray="3 3"
+                        vertical={false}
+                      />
+                      <XAxis
+                        dataKey="id"
+                        stroke="#64748B"
+                        tick={{ fill: "#94A3B8", fontSize: 11 }}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        stroke="#64748B"
+                        tick={{ fill: "#94A3B8", fontSize: 11 }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <ReferenceLine
+                        y={0}
+                        stroke="#EF4444"
+                        strokeDasharray="4 4"
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "#0D1422",
+                          borderColor: "rgba(148, 163, 184, 0.25)",
+                          borderRadius: "8px",
+                          fontSize: "12px",
+                          color: "#F8FAFC",
+                        }}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="score"
+                        name="Anomaly Score"
+                        stroke="#06B6D4"
+                        strokeWidth={2}
+                        dot={{ r: 3, fill: "#06B6D4" }}
+                        activeDot={{ r: 5 }}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </div>
+          </section>
+
           {/* Manual Test-Reading Form & Latest Telemetry Result */}
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <div className="lg:col-span-7 industrial-card p-6">
-              <div className="mb-4 flex items-start justify-between gap-3">
+              <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 className="text-sm font-semibold text-[#F8FAFC]">
                     Manual Telemetry Ingestion
@@ -419,6 +689,27 @@ export default function Predictions() {
                       /machines/{selectedMachine?.id}/telemetry
                     </code>
                   </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {latestPrediction?.sensor_values && (
+                    <button
+                      type="button"
+                      onClick={handlePopulateFromLatest}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-[#080D18] border border-slate-700/70 px-2.5 py-1.5 text-[11px] font-medium text-[#38BDF8] hover:border-slate-600 transition-colors"
+                    >
+                      <Copy className="h-3 w-3" />
+                      Fill from Latest
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleClearInputs}
+                    className="inline-flex items-center gap-1 rounded-md bg-[#080D18] border border-slate-800 px-2.5 py-1.5 text-[11px] font-medium text-slate-400 hover:text-slate-200 transition-colors"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Clear
+                  </button>
                 </div>
               </div>
 
@@ -600,7 +891,7 @@ export default function Predictions() {
             </div>
 
             {loadingHistory ? (
-              <LoadingState label="Loading prediction log..." />
+              <TableSkeleton rows={5} columns={5} />
             ) : predictions.length === 0 ? (
               <EmptyState
                 icon={Activity}

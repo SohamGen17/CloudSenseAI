@@ -2,7 +2,7 @@ import { Check, CheckCircle2, ShieldAlert } from "lucide-react";
 import { Link } from "react-router-dom";
 import { formatDateTime } from "../../utils/formatters";
 import StatusBadge from "../common/StatusBadge";
-import { EmptyState, ErrorState, LoadingState } from "../common/StateFeedback";
+import { EmptyState, ErrorState, TableSkeleton } from "../common/StateFeedback";
 
 export default function AlertsTable({
   alerts = [],
@@ -16,7 +16,7 @@ export default function AlertsTable({
   emptyDescription = "All monitored industrial assets are operating within expected thresholds.",
 }) {
   if (loading) {
-    return <LoadingState label="Fetching alert queue..." />;
+    return <TableSkeleton rows={5} columns={7} />;
   }
 
   if (error) {

@@ -15,7 +15,7 @@ import {
 } from "recharts";
 import { Activity, BarChart3, PieChart as PieIcon } from "lucide-react";
 import { formatNumber, formatShortDate } from "../../utils/formatters";
-import { EmptyState, LoadingState } from "../common/StateFeedback";
+import { ChartSkeleton, EmptyState } from "../common/StateFeedback";
 
 function ChartTooltip({ active, payload, label, isDateLabel = false }) {
   if (!active || !payload || payload.length === 0) return null;
@@ -69,7 +69,7 @@ export function PredictionTrendsChart({ trends = [], loading = false }) {
 
       <div className="h-72 w-full">
         {loading ? (
-          <LoadingState label="Loading trend telemetry..." />
+          <ChartSkeleton heightClass="h-72" />
         ) : trends.length === 0 ? (
           <EmptyState
             icon={Activity}
@@ -182,7 +182,7 @@ export function PredictionDistributionChart({
 
       <div className="relative h-64 w-full flex items-center justify-center">
         {loading ? (
-          <LoadingState label="Computing distribution..." />
+          <ChartSkeleton heightClass="h-64" />
         ) : total === 0 ? (
           <EmptyState
             icon={PieIcon}
@@ -269,7 +269,7 @@ export function MachineAnalyticsChart({ machines = [], loading = false }) {
 
       <div className="h-72 w-full">
         {loading ? (
-          <LoadingState label="Loading machine analytics..." />
+          <ChartSkeleton heightClass="h-72" />
         ) : machines.length === 0 ? (
           <EmptyState
             icon={BarChart3}

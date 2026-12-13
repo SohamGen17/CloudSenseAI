@@ -10,13 +10,12 @@ import {
   Mail,
   ShieldCheck,
 } from "lucide-react";
-import toast from "react-hot-toast";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { extractApiError } from "../api/axios";
 import BrandMark from "../components/common/BrandMark";
 import { useAuth } from "../context/AuthContext";
 
-export default function Login() {
+export default function Login({ introPhase = "done" }) {
   const { login, isAuthenticated } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -44,11 +43,10 @@ export default function Login() {
 
     setSubmitting(true);
     try {
-      const profile = await login({
+      await login({
         email: email.trim(),
         password,
       });
-      toast.success(`Welcome back, ${profile?.name || "Operator"}`);
       navigate(redirectTo, { replace: true });
     } catch (error) {
       setErrorMessage(
@@ -59,8 +57,17 @@ export default function Login() {
     }
   }
 
+  const loginMotionClass =
+    introPhase === "playing"
+      ? "opacity-0"
+      : introPhase === "fading"
+        ? "animate-login-reveal"
+        : "opacity-100";
+
   return (
-    <div className="min-h-screen bg-[#080D18] industrial-grid-bg flex flex-col lg:flex-row">
+    <div
+      className={`min-h-screen bg-[#080D18] industrial-grid-bg flex flex-col lg:flex-row ${loginMotionClass}`}
+    >
       {/* Left architectural product panel */}
       <div className="hidden lg:flex lg:w-[46%] flex-col justify-between border-r border-slate-800/80 bg-[#0D1422]/90 p-10 xl:p-14 relative overflow-hidden">
         <div className="pointer-events-none absolute -top-24 -left-24 h-80 w-80 rounded-full bg-[#3B82F6]/10 blur-3xl" />

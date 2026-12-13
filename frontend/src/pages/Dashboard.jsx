@@ -142,64 +142,69 @@ export default function Dashboard() {
         />
       )}
 
-      {/* KPI Grid (all 7 required KPIs) */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-4">
-        <KpiCard
-          label="Total Machines"
-          value={machineMetrics.total_machines ?? 0}
-          sublabel={`${machineMetrics.inactive_machines ?? 0} inactive`}
-          icon={Cpu}
-          tone="blue"
-          loading={loading}
-        />
-        <KpiCard
-          label="Active Machines"
-          value={machineMetrics.active_machines ?? 0}
-          sublabel="Monitored units"
-          icon={Power}
-          tone="cyan"
-          loading={loading}
-        />
-        <KpiCard
-          label="Sensor Readings"
-          value={telemetryMetrics.total_readings ?? 0}
-          sublabel="Ingested records"
-          icon={Database}
-          tone="blue"
-          loading={loading}
-        />
-        <KpiCard
-          label="Total Predictions"
-          value={predictionMetrics.total_predictions ?? 0}
-          sublabel="ML evaluations"
-          icon={Activity}
-          tone="cyan"
-          loading={loading}
-        />
-        <KpiCard
-          label="Normal Predictions"
-          value={predictionMetrics.normal_predictions ?? 0}
-          sublabel="Nominal state"
-          icon={CheckCircle2}
-          tone="emerald"
-          loading={loading}
-        />
-        <KpiCard
-          label="Anomaly Predictions"
-          value={predictionMetrics.anomaly_predictions ?? 0}
-          sublabel="Outliers flagged"
-          icon={AlertTriangle}
-          tone="red"
-          loading={loading}
-        />
-        <KpiCard
-          label="Open Alerts"
-          value={alertMetrics.open_alerts ?? 0}
-          sublabel={`${alertMetrics.acknowledged_alerts ?? 0} acknowledged`}
-          icon={BellRing}
-          tone={(alertMetrics.open_alerts ?? 0) > 0 ? "amber" : "emerald"}
-          loading={loading}
-        />
+      {/* KPI Grid: 4 primary fleet/ML KPIs + 3 classification/alert KPIs */}
+      <section className="space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <KpiCard
+            label="Total Machines"
+            value={machineMetrics.total_machines ?? 0}
+            sublabel={`${machineMetrics.inactive_machines ?? 0} inactive`}
+            icon={Cpu}
+            tone="blue"
+            loading={loading}
+          />
+          <KpiCard
+            label="Active Machines"
+            value={machineMetrics.active_machines ?? 0}
+            sublabel="Monitored units"
+            icon={Power}
+            tone="cyan"
+            loading={loading}
+          />
+          <KpiCard
+            label="Total Sensor Readings"
+            value={telemetryMetrics.total_readings ?? 0}
+            sublabel="Ingested records"
+            icon={Database}
+            tone="blue"
+            loading={loading}
+          />
+          <KpiCard
+            label="Total Predictions"
+            value={predictionMetrics.total_predictions ?? 0}
+            sublabel="ML evaluations"
+            icon={Activity}
+            tone="cyan"
+            loading={loading}
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <KpiCard
+            label="Normal Predictions"
+            value={predictionMetrics.normal_predictions ?? 0}
+            sublabel="Nominal operating state"
+            icon={CheckCircle2}
+            tone="emerald"
+            loading={loading}
+          />
+          <KpiCard
+            label="Anomaly Predictions"
+            value={predictionMetrics.anomaly_predictions ?? 0}
+            sublabel="Outliers flagged by Isolation Forest"
+            icon={AlertTriangle}
+            tone="red"
+            loading={loading}
+          />
+          <KpiCard
+            label="Open Alerts"
+            value={alertMetrics.open_alerts ?? 0}
+            sublabel={`${alertMetrics.acknowledged_alerts ?? 0} acknowledged • ${alertMetrics.resolved_alerts ?? 0} resolved`}
+            icon={BellRing}
+            tone={(alertMetrics.open_alerts ?? 0) > 0 ? "amber" : "emerald"}
+            loading={loading}
+          />
+        </div>
       </section>
 
       {/* Primary Charts Row */}

@@ -1,4 +1,11 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import toast from "react-hot-toast";
 import { loginUser, registerCompany } from "../api/authApi";
 import { registerUnauthorizedHandler } from "../api/axios";
@@ -17,9 +24,12 @@ export function AuthProvider({ children }) {
     return token ? getAuthUser() : null;
   });
 
+  const [welcomeState, setWelcomeState] = useState(null);
+
   const logout = useCallback((showMessage = false) => {
     clearAuthSession();
     setUser(null);
+    setWelcomeState(null);
     if (showMessage) {
       toast.success("Signed out of CloudSense-AI");
     }
@@ -28,6 +38,7 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     registerUnauthorizedHandler(() => {
       setUser(null);
+      setWelcomeState(null);
       toast.error("Your session has expired. Please sign in again.", {
         id: "session-expired",
       });
@@ -39,7 +50,21 @@ export function AuthProvider({ children }) {
     const data = await loginUser(credentials);
     const profile = setAuthSession(data);
     setUser(profile);
+    setWelcomeState({
+      companyName: profile?.company_name || profile?.name || "Workspace",
+      phase: "playing",
+    });
     return profile;
+  }, []);
+
+  const startWelcomeFade = useCallback(() => {
+    setWelcomeState((prev) =>
+      prev && prev.phase === "playing" ? { ...prev, phase: "fading" } : prev
+    );
+  }, []);
+
+  const dismissWelcome = useCallback(() => {
+    setWelcomeState(null);
   }, []);
 
   const register = useCallback(async (payload) => {
@@ -51,11 +76,22 @@ export function AuthProvider({ children }) {
     () => ({
       user,
       isAuthenticated: Boolean(user && getAccessToken()),
+      welcomeState,
+      startWelcomeFade,
+      dismissWelcome,
       login,
       register,
       logout,
     }),
-    [user, login, register, logout]
+    [
+      user,
+      welcomeState,
+      startWelcomeFade,
+      dismissWelcome,
+      login,
+      register,
+      logout,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

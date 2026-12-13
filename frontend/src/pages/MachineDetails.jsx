@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Cpu,
   Database,
+  Download,
   Gauge,
   RefreshCw,
   Trash2,
@@ -26,7 +27,11 @@ import {
 import { getAlerts, updateAlertStatus } from "../api/alertApi";
 import { extractApiError } from "../api/axios";
 import { getMachineAnalytics } from "../api/dashboardApi";
-import { getMachineById, getMachineTypes } from "../api/machineApi";
+import {
+  getMachineById,
+  getMachineTypes,
+  updateMachineStatus,
+} from "../api/machineApi";
 import { getMachinePredictions } from "../api/telemetryApi";
 import AlertsTable from "../components/alerts/AlertsTable";
 import KpiCard from "../components/common/KpiCard";
@@ -38,16 +43,24 @@ import {
 import StatusBadge from "../components/common/StatusBadge";
 import PageHeader from "../components/layout/PageHeader";
 import DeleteMachineModal from "../components/machines/DeleteMachineModal";
+import { downloadCsvFile } from "../utils/csvParser";
 import {
   formatDateTime,
   formatParamLabel,
   formatRelativeTime,
 } from "../utils/formatters";
 
+const SCORE_WINDOWS = [
+  { label: "Last 15", value: 15 },
+  { label: "Last 30", value: 30 },
+  { label: "All", value: 0 },
+];
+
 export default function MachineDetails() {
   const { machineId } = useParams();
   const navigate = useNavigate();
-  const { refreshGlobalAlerts } = useOutletContext() || {};
+  const { refreshGlobalAlerts, refreshGlobalMachines } =
+    useOutletContext() || {};
 
   const [machine, setMachine] = useState(null);
   const [machineType, setMachineType] = useState(null);
@@ -58,7 +71,9 @@ export default function MachineDetails() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [updatingAlertId, setUpdatingAlertId] = useState(null);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [scoreWindow, setScoreWindow] = useState(30);
 
   const fetchMachineDetail = useCallback(async () => {
     setLoading(true);
@@ -103,6 +118,25 @@ export default function MachineDetails() {
     fetchMachineDetail();
   }, [fetchMachineDetail]);
 
+  async function handleMachineStatusChange(nextStatus) {
+    if (!machine || nextStatus === machine.status) return;
+    setUpdatingStatus(true);
+    try {
+      await updateMachineStatus(machine.id, nextStatus);
+      toast.success(`${machine.name} status updated to ${nextStatus}`);
+      await Promise.all([
+        fetchMachineDetail(),
+        typeof refreshGlobalMachines === "function"
+          ? refreshGlobalMachines()
+          : Promise.resolve(),
+      ]);
+    } catch (err) {
+      toast.error(extractApiError(err, "Failed to update machine status"));
+    } finally {
+      setUpdatingStatus(false);
+    }
+  }
+
   async function handleAlertStatusUpdate(alertId, status) {
     setUpdatingAlertId(alertId);
     try {
@@ -131,19 +165,40 @@ export default function MachineDetails() {
     [predictions]
   );
 
-  const scoreTrendData = useMemo(
-    () =>
-      [...predictions]
-        .slice(0, 30)
-        .reverse()
-        .map((p) => ({
-          id: `#${p.prediction_id}`,
-          score: p.anomaly_score,
-          prediction: p.prediction,
-          time: formatDateTime(p.predicted_at),
-        })),
-    [predictions]
-  );
+  const scoreTrendData = useMemo(() => {
+    const sliced =
+      scoreWindow > 0 ? predictions.slice(0, scoreWindow) : predictions;
+    return [...sliced]
+      .reverse()
+      .map((p) => ({
+        id: `#${p.prediction_id}`,
+        score: p.anomaly_score,
+        prediction: p.prediction,
+        time: formatDateTime(p.predicted_at),
+      }));
+  }, [predictions, scoreWindow]);
+
+  function handleExportPredictionsCsv() {
+    if (!machine || predictions.length === 0) return;
+    const sensorKeys = Object.keys(machine.parameters || {});
+    const headers = [
+      "prediction_id",
+      "prediction",
+      "anomaly_score",
+      ...sensorKeys,
+      "predicted_at",
+    ];
+    const rows = predictions.map((item) => [
+      item.prediction_id,
+      item.prediction,
+      item.anomaly_score,
+      ...sensorKeys.map((key) => item.sensor_values?.[key] ?? ""),
+      item.predicted_at,
+    ]);
+    const safeName = machine.name.toLowerCase().replace(/\s+/g, "_");
+    downloadCsvFile(`${safeName}_predictions.csv`, headers, rows);
+    toast.success(`Exported ${predictions.length} predictions to CSV`);
+  }
 
   const paramDescriptionMap = useMemo(() => {
     const map = {};
@@ -290,6 +345,22 @@ export default function MachineDetails() {
               <dt className="text-slate-400">Machine ID</dt>
               <dd className="font-mono text-slate-200">#{machine.id}</dd>
             </div>
+            <div className="flex justify-between items-center py-1.5 border-b border-slate-800/70">
+              <dt className="text-slate-400">Operational Status</dt>
+              <dd>
+                <select
+                  value={machine.status}
+                  disabled={updatingStatus}
+                  onChange={(e) => handleMachineStatusChange(e.target.value)}
+                  aria-label="Update machine status"
+                  className="rounded-md bg-[#080D18] border border-slate-700/70 px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:border-[#3B82F6] disabled:opacity-50"
+                >
+                  <option value="active">Active</option>
+                  <option value="inactive">Inactive</option>
+                  <option value="maintenance">Maintenance</option>
+                </select>
+              </dd>
+            </div>
             <div className="flex justify-between py-1.5 border-b border-slate-800/70">
               <dt className="text-slate-400">Category</dt>
               <dd className="text-slate-200">
@@ -405,7 +476,7 @@ export default function MachineDetails() {
           </div>
 
           <div className="industrial-card p-5">
-            <div className="mb-3 flex items-center justify-between">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-semibold text-[#F8FAFC]">
                   Anomaly Score Trajectory
@@ -414,6 +485,22 @@ export default function MachineDetails() {
                   Isolation Forest decision function (negative values indicate
                   anomalous behavior)
                 </p>
+              </div>
+              <div className="inline-flex rounded-lg bg-[#080D18] border border-slate-800 p-0.5">
+                {SCORE_WINDOWS.map((win) => (
+                  <button
+                    key={win.label}
+                    type="button"
+                    onClick={() => setScoreWindow(win.value)}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      scoreWindow === win.value
+                        ? "bg-[#162338] text-[#38BDF8]"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    {win.label}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -480,7 +567,7 @@ export default function MachineDetails() {
 
       {/* Prediction History Table */}
       <section className="industrial-card overflow-hidden">
-        <div className="border-b border-slate-800/80 px-5 py-4 flex items-center justify-between">
+        <div className="border-b border-slate-800/80 px-5 py-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-[#F8FAFC]">
               Prediction History
@@ -489,9 +576,21 @@ export default function MachineDetails() {
               Chronological record of scored telemetry vectors for {machine.name}
             </p>
           </div>
-          <span className="font-mono text-xs text-slate-400">
-            {predictions.length} records
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="font-mono text-xs text-slate-400">
+              {predictions.length} records
+            </span>
+            {predictions.length > 0 && (
+              <button
+                type="button"
+                onClick={handleExportPredictionsCsv}
+                className="btn-secondary py-1.5 px-3 text-xs"
+              >
+                <Download className="h-3.5 w-3.5 text-[#38BDF8]" />
+                Export CSV
+              </button>
+            )}
+          </div>
         </div>
 
         {predictions.length === 0 ? (
@@ -585,9 +684,14 @@ export default function MachineDetails() {
         machine={deleteModalOpen ? machine : null}
         onClose={() => setDeleteModalOpen(false)}
         onDeleted={async () => {
-          if (typeof refreshGlobalAlerts === "function") {
-            await refreshGlobalAlerts();
-          }
+          await Promise.all([
+            typeof refreshGlobalAlerts === "function"
+              ? refreshGlobalAlerts()
+              : Promise.resolve(),
+            typeof refreshGlobalMachines === "function"
+              ? refreshGlobalMachines()
+              : Promise.resolve(),
+          ]);
           navigate("/machines", { replace: true });
         }}
       />

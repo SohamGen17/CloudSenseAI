@@ -34,11 +34,15 @@
 
 @layer components {
   .industrial-card {
-    @apply rounded-xl bg-[#111C2D] border border-slate-700/40 shadow-card transition-colors duration-200;
+    @apply rounded-xl bg-[#111C2D] border border-slate-700/45 shadow-card ring-1 ring-inset ring-white/[0.04] transition-all duration-200;
   }
 
   .industrial-card-hover {
-    @apply industrial-card hover:border-slate-600/60 hover:bg-[#142136];
+    @apply industrial-card hover:border-slate-600/65 hover:bg-[#142136] hover:ring-white/[0.07];
+  }
+
+  .industrial-panel-elevated {
+    @apply rounded-xl bg-[#162338] border border-slate-700/60 shadow-panel ring-1 ring-inset ring-white/[0.05];
   }
 
   .industrial-input {
@@ -71,4 +75,82 @@
     linear-gradient(to right, rgba(59, 130, 246, 0.04) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(59, 130, 246, 0.04) 1px, transparent 1px);
   background-size: 36px 36px;
+}
+
+@keyframes csIntroFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes csIntroSweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(0%);
+  }
+}
+
+@keyframes csWaveDraw {
+  0% {
+    stroke-dashoffset: 64;
+    opacity: 0.35;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes csLoginReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-intro-fade-up {
+  animation: csIntroFadeUp 0.75s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-intro-fade-up-delayed {
+  opacity: 0;
+  animation: csIntroFadeUp 2s cubic-bezier(0.16, 1, 0.3, 1) 0.2s forwards;
+}
+
+.animate-intro-sweep {
+  animation: csIntroSweep 2s cubic-bezier(0.22, 1, 0.36, 1) 0.15s forwards;
+}
+
+.animate-wave-draw {
+  stroke-dasharray: 64;
+  stroke-dashoffset: 64;
+  animation: csWaveDraw 2s cubic-bezier(0.22, 1, 0.36, 1) 0.1s forwards;
+}
+
+.animate-login-reveal {
+  animation: csLoginReveal 5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-intro-fade-up,
+  .animate-intro-fade-up-delayed,
+  .animate-intro-sweep,
+  .animate-wave-draw,
+  .animate-login-reveal {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    stroke-dashoffset: 0 !important;
+  }
 }

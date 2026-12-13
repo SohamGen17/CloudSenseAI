@@ -4,6 +4,7 @@ import {
   Cpu,
   Database,
   LayoutDashboard,
+  RefreshCw,
   Settings,
   X,
 } from "lucide-react";
@@ -24,6 +25,8 @@ export default function Sidebar({
   openAlertsCount = 0,
   mobileOpen = false,
   onCloseMobile,
+  backendHealth = { checking: true, online: true, latencyMs: null },
+  onRecheckHealth,
 }) {
   const { user } = useAuth();
 
@@ -88,8 +91,8 @@ export default function Sidebar({
         </nav>
       </div>
 
-      {/* Tenant Footer */}
-      <div className="border-t border-slate-800/80 p-4">
+      {/* Tenant & API Health Footer */}
+      <div className="border-t border-slate-800/80 p-4 space-y-2.5">
         <div className="rounded-lg bg-[#080D18] border border-slate-800/90 p-3">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
@@ -106,6 +109,38 @@ export default function Sidebar({
           <p className="mt-0.5 font-mono text-[11px] text-slate-500">
             ORG-{String(user?.organization_id || 0).padStart(4, "0")}
           </p>
+
+          <div className="mt-2.5 pt-2 border-t border-slate-800/80 flex items-center justify-between text-[11px]">
+            <span className="text-slate-400">API Engine</span>
+            <button
+              type="button"
+              onClick={onRecheckHealth}
+              title="Click to probe backend /health"
+              className="inline-flex items-center gap-1.5 font-mono hover:opacity-80 transition-opacity"
+            >
+              {backendHealth.checking ? (
+                <>
+                  <RefreshCw className="h-3 w-3 text-slate-400 animate-spin" />
+                  <span className="text-slate-400">Checking</span>
+                </>
+              ) : backendHealth.online ? (
+                <>
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  <span className="text-emerald-400">
+                    Online
+                    {backendHealth.latencyMs !== null
+                      ? ` • ${backendHealth.latencyMs}ms`
+                      : ""}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
+                  <span className="text-red-400">Offline</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </div>

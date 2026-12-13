@@ -249,9 +249,15 @@ def train_model_for_machine(
             detail=str(error)
         )
 
+    if machine.status == "inactive":
+        machine.status = "active"
+        db.commit()
+        db.refresh(machine)
+
     return {
         "message": "Machine model trained successfully",
         "machine_name": machine.name,
+        "status": machine.status,
         **result
     }
 
@@ -590,8 +596,12 @@ def ingest_telemetry(
 
             db.add(alert_record)
 
+        if machine.status == "inactive":
+            machine.status = "active"
+
         db.commit()
         db.refresh(prediction_record)
+        db.refresh(machine)
 
         if alert_record:
             db.refresh(alert_record)
@@ -600,6 +610,7 @@ def ingest_telemetry(
             "message": "Telemetry received and processed successfully",
             "machine_id": machine_id,
             "machine_name": machine.name,
+            "status": machine.status,
             "reading_id": reading.id,
             "prediction_id": prediction_record.id,
             **result,

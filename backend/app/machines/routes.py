@@ -12,7 +12,7 @@ from app.models.prediction import Prediction
 from app.models.alert import Alert
 from app.ml.anomaly_detection import delete_machine_model
 
-from app.schemas.machine import MachineCreate
+from app.schemas.machine import MachineCreate, MachineStatusUpdate
 
 
 router = APIRouter(
@@ -125,6 +125,44 @@ def get_machine(
         )
 
     return machine
+
+
+@router.patch("/machines/{machine_id}/status")
+def update_machine_status(
+    machine_id: int,
+    data: MachineStatusUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    allowed_statuses = {"active", "inactive", "maintenance"}
+    new_status = data.status.strip().lower()
+
+    if new_status not in allowed_statuses:
+        raise HTTPException(
+            status_code=400,
+            detail="Status must be one of: active, inactive, maintenance"
+        )
+
+    machine = db.query(Machine).filter(
+        Machine.id == machine_id,
+        Machine.organization_id == current_user.organization_id
+    ).first()
+
+    if not machine:
+        raise HTTPException(
+            status_code=404,
+            detail="Machine not found"
+        )
+
+    machine.status = new_status
+    db.commit()
+    db.refresh(machine)
+
+    return {
+        "message": "Machine status updated successfully",
+        "machine_id": machine.id,
+        "status": machine.status
+    }
 
 
 @router.delete("/machines/{machine_id}")

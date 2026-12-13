@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  AlertTriangle,
   BrainCircuit,
+  Check,
   CheckCircle2,
   Cpu,
   Download,
@@ -22,6 +24,7 @@ import {
 } from "../components/common/StateFeedback";
 import StatusBadge from "../components/common/StatusBadge";
 import PageHeader from "../components/layout/PageHeader";
+import { downloadCsvFile, parseCsvPreview } from "../utils/csvParser";
 import { formatNumber, formatParamLabel } from "../utils/formatters";
 
 export default function DataManagement() {
@@ -38,6 +41,7 @@ export default function DataManagement() {
   const [loadError, setLoadError] = useState("");
 
   const [selectedFile, setSelectedFile] = useState(null);
+  const [csvPreview, setCsvPreview] = useState(null);
   const [fileError, setFileError] = useState("");
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploading, setUploading] = useState(false);
@@ -92,6 +96,41 @@ export default function DataManagement() {
     ? analyticsMap[selectedMachine.id] || {}
     : {};
 
+  const requiredColumns = useMemo(
+    () => Object.entries(selectedMachine?.parameters || {}),
+    [selectedMachine]
+  );
+
+  const requiredColNames = useMemo(
+    () => requiredColumns.map(([col]) => col),
+    [requiredColumns]
+  );
+
+  // Re-run pre-flight schema check if selected machine changes while a file is staged
+  useEffect(() => {
+    let active = true;
+    if (!selectedFile) {
+      setCsvPreview(null);
+      return;
+    }
+
+    selectedFile
+      .text()
+      .then((text) => {
+        if (!active) return;
+        const preview = parseCsvPreview(text, requiredColNames, 5);
+        setCsvPreview(preview);
+      })
+      .catch(() => {
+        if (!active) return;
+        setCsvPreview(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [selectedFile, requiredColNames]);
+
   function handleMachineChange(nextId) {
     setSelectedMachineId(nextId);
     setSearchParams(nextId ? { machineId: nextId } : {});
@@ -102,10 +141,11 @@ export default function DataManagement() {
     setUploadProgress(0);
   }
 
-  function validateAndSetFile(file) {
+  async function validateAndSetFile(file) {
     setFileError("");
     setUploadResult(null);
     setUploadProgress(0);
+    setCsvPreview(null);
 
     if (!file) {
       setSelectedFile(null);
@@ -130,28 +170,29 @@ export default function DataManagement() {
   }
 
   function handleDownloadTemplate() {
-    if (!selectedMachine) return;
-    const headers = Object.keys(selectedMachine.parameters || {});
-    if (headers.length === 0) return;
-
-    const csvContent = `${headers.join(",")}\n`;
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.setAttribute(
-      "download",
-      `${selectedMachine.name.toLowerCase().replace(/\s+/g, "_")}_template.csv`
+    if (!selectedMachine || requiredColNames.length === 0) return;
+    downloadCsvFile(
+      `${selectedMachine.name.toLowerCase().replace(/\s+/g, "_")}_template.csv`,
+      requiredColNames,
+      []
     );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
   }
+
+  const preflightBlockingError = useMemo(() => {
+    if (!csvPreview) return "";
+    if (csvPreview.parseError) return csvPreview.parseError;
+    if (csvPreview.missingColumns.length > 0) {
+      return `Missing required sensor columns: ${csvPreview.missingColumns.join(", ")}`;
+    }
+    if (csvPreview.invalidCellsCount > 0) {
+      return `Found ${csvPreview.invalidCellsCount} empty or non-numeric cell(s) in required sensor columns.`;
+    }
+    return "";
+  }, [csvPreview]);
 
   async function handleUploadCsv(event) {
     event.preventDefault();
-    if (!selectedMachine || !selectedFile) return;
+    if (!selectedMachine || !selectedFile || preflightBlockingError) return;
 
     setUploading(true);
     setFileError("");
@@ -178,11 +219,11 @@ export default function DataManagement() {
         `Uploaded ${res.records_uploaded} records for ${res.machine_name}`
       );
       setSelectedFile(null);
+      setCsvPreview(null);
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
       }
 
-      // Refresh machine reading counts
       const analyticsRes = await getMachineAnalytics();
       const map = {};
       for (const entry of analyticsRes?.machines || []) {
@@ -220,15 +261,40 @@ export default function DataManagement() {
     }
   }
 
-  const requiredColumns = Object.entries(selectedMachine?.parameters || {});
   const totalStoredReadings = selectedStats.total_readings ?? 0;
+  const hasEnoughReadings = totalStoredReadings >= 10;
+
+  const pipelineSteps = [
+    {
+      num: "01",
+      title: "Select Machine",
+      detail: selectedMachine ? selectedMachine.name : "Pending",
+      done: Boolean(selectedMachine),
+    },
+    {
+      num: "02",
+      title: "Ingest CSV Data",
+      detail: `${formatNumber(totalStoredReadings)} stored readings`,
+      done: hasEnoughReadings || Boolean(uploadResult),
+    },
+    {
+      num: "03",
+      title: "Train Isolation Forest",
+      detail: trainResult
+        ? `Trained (${trainResult.training_samples} samples)`
+        : hasEnoughReadings
+          ? "Ready to train"
+          : "Requires >= 10 readings",
+      done: Boolean(trainResult),
+    },
+  ];
 
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow="ML Pipeline & Ingestion"
         title="Historical Data Management"
-        subtitle="Upload historical sensor CSV datasets and train machine-specific Isolation Forest anomaly detection models."
+        subtitle="Upload historical sensor CSV datasets, preview schema compliance, and train machine-specific Isolation Forest models."
         actions={
           <button
             type="button"
@@ -267,7 +333,37 @@ export default function DataManagement() {
         </div>
       ) : (
         <>
-          {/* Step 1: Machine Selector & Schema Overview */}
+          {/* 3-Step Pipeline Stepper */}
+          <section className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {pipelineSteps.map((step) => (
+              <div
+                key={step.num}
+                className={`industrial-card px-4 py-3.5 flex items-center gap-3.5 ${
+                  step.done ? "border-emerald-500/30" : ""
+                }`}
+              >
+                <div
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-semibold border ${
+                    step.done
+                      ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-400"
+                      : "bg-[#080D18] border-slate-700 text-slate-400"
+                  }`}
+                >
+                  {step.done ? <Check className="h-4 w-4" /> : step.num}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-slate-100">
+                    {step.title}
+                  </p>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    {step.detail}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </section>
+
+          {/* Machine Selector & Schema Overview */}
           <section className="industrial-card p-5">
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
               <div>
@@ -316,15 +412,27 @@ export default function DataManagement() {
 
                 <div className="rounded-lg bg-[#080D18] border border-slate-800 p-3.5">
                   <div className="flex flex-wrap gap-2">
-                    {requiredColumns.map(([col, unit]) => (
-                      <span
-                        key={col}
-                        className="inline-flex items-center gap-1.5 rounded-md bg-[#111C2D] border border-slate-700/70 px-2.5 py-1 text-xs"
-                      >
-                        <code className="font-mono text-[#38BDF8]">{col}</code>
-                        <span className="text-slate-400">({unit})</span>
-                      </span>
-                    ))}
+                    {requiredColumns.map(([col, unit]) => {
+                      const inCsv =
+                        csvPreview && csvPreview.headers.includes(col);
+                      const missingInCsv =
+                        csvPreview && !csvPreview.headers.includes(col);
+                      return (
+                        <span
+                          key={col}
+                          className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs border ${
+                            missingInCsv
+                              ? "bg-red-500/10 border-red-500/40 text-red-300"
+                              : inCsv
+                                ? "bg-emerald-500/10 border-emerald-500/35 text-emerald-300"
+                                : "bg-[#111C2D] border-slate-700/70 text-slate-200"
+                          }`}
+                        >
+                          <code className="font-mono">{col}</code>
+                          <span className="opacity-75">({unit})</span>
+                        </span>
+                      );
+                    })}
                   </div>
                   <p className="mt-2.5 text-[11px] text-slate-400">
                     Columns must contain finite numeric values with no missing
@@ -336,7 +444,103 @@ export default function DataManagement() {
             </div>
           </section>
 
-          {/* Step 2 & 3: CSV Upload + Model Training */}
+          {/* Pre-Flight CSV Preview Panel (renders whenever a CSV file is staged) */}
+          {csvPreview && (
+            <section className="industrial-card p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-[#F8FAFC]">
+                    Pre-Flight CSV Inspection
+                  </h3>
+                  <p className="text-xs text-[#94A3B8]">
+                    Detected{" "}
+                    <strong className="font-mono text-slate-200">
+                      {formatNumber(csvPreview.totalDataRows)}
+                    </strong>{" "}
+                    data rows across{" "}
+                    <strong className="font-mono text-slate-200">
+                      {csvPreview.headers.length}
+                    </strong>{" "}
+                    columns (showing first {csvPreview.rows.length} rows)
+                  </p>
+                </div>
+
+                {preflightBlockingError ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-md bg-red-500/15 border border-red-500/35 px-3 py-1 text-xs font-medium text-red-300">
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    Schema / Data Issue Detected
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500/15 border border-emerald-500/35 px-3 py-1 text-xs font-medium text-emerald-300">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Pre-Flight Validation Passed
+                  </span>
+                )}
+              </div>
+
+              {preflightBlockingError && (
+                <div className="flex items-start gap-2.5 rounded-lg border border-red-500/35 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-300">
+                  <AlertCircle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
+                  <span>{preflightBlockingError}</span>
+                </div>
+              )}
+
+              {csvPreview.rows.length > 0 && (
+                <div className="overflow-x-auto rounded-lg border border-slate-800 bg-[#080D18]">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-800 text-[11px] font-mono text-slate-400">
+                        <th className="py-2 px-3">#</th>
+                        {csvPreview.headers.map((header) => (
+                          <th key={header} className="py-2 px-3 whitespace-nowrap">
+                            <span
+                              className={
+                                requiredColNames.includes(header)
+                                  ? "text-[#38BDF8] font-semibold"
+                                  : "text-slate-400"
+                              }
+                            >
+                              {header}
+                            </span>
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60 font-mono">
+                      {csvPreview.rows.map((row, idx) => (
+                        <tr key={idx} className="hover:bg-slate-800/25">
+                          <td className="py-2 px-3 text-slate-500">{idx + 1}</td>
+                          {csvPreview.headers.map((header) => {
+                            const val = row[header];
+                            const isReq = requiredColNames.includes(header);
+                            const isInvalid =
+                              isReq &&
+                              (val === "" ||
+                                val === undefined ||
+                                !Number.isFinite(Number(val)));
+                            return (
+                              <td
+                                key={header}
+                                className={`py-2 px-3 whitespace-nowrap ${
+                                  isInvalid
+                                    ? "bg-red-500/15 text-red-300 font-semibold"
+                                    : "text-slate-200"
+                                }`}
+                              >
+                                {val === "" ? "EMPTY" : val}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* CSV Upload + Model Training Cards */}
           <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {/* CSV Upload Card */}
             <div className="industrial-card p-6 flex flex-col justify-between">
@@ -447,7 +651,9 @@ export default function DataManagement() {
 
                   <button
                     type="submit"
-                    disabled={!selectedFile || uploading}
+                    disabled={
+                      !selectedFile || uploading || Boolean(preflightBlockingError)
+                    }
                     className="btn-primary w-full"
                   >
                     <Upload className="h-4 w-4" />
@@ -487,9 +693,7 @@ export default function DataManagement() {
                     </span>
                     <span
                       className={`font-mono font-semibold ${
-                        totalStoredReadings >= 10
-                          ? "text-emerald-400"
-                          : "text-amber-400"
+                        hasEnoughReadings ? "text-emerald-400" : "text-amber-400"
                       }`}
                     >
                       {formatNumber(totalStoredReadings)} (min 10 required)
