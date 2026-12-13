@@ -114,3 +114,20 @@ def predict_anomaly(machine_id: int, sensor_values: dict):
         "prediction": "NORMAL" if prediction == 1 else "ANOMALY",
         "anomaly_score": round(float(anomaly_score), 4)
     }
+
+
+def delete_machine_model(machine_id: int) -> bool:
+    """
+    Remove a machine's saved ML model file if one exists.
+    """
+
+    model_path = os.path.join(
+        MODEL_DIR,
+        f"machine_{machine_id}_model.joblib"
+    )
+
+    if os.path.exists(model_path):
+        os.remove(model_path)
+        return True
+
+    return False
