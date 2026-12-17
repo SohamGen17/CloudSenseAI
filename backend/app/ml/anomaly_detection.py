@@ -6,11 +6,15 @@ import pandas as pd
 from sklearn.ensemble import IsolationForest
 from sklearn.preprocessing import StandardScaler
 
+from app.core.config import settings
 
-MODEL_DIR = os.path.join(
+
+DEFAULT_MODEL_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
     "trained_models"
 )
+
+MODEL_DIR = settings.MODEL_DIR.strip() or DEFAULT_MODEL_DIR
 
 os.makedirs(MODEL_DIR, exist_ok=True)
 

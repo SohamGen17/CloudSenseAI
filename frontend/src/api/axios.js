@@ -60,7 +60,7 @@ export function extractApiError(error, fallbackMessage = "An unexpected error oc
   if (!error) return fallbackMessage;
 
   if (error.code === "ERR_NETWORK" || !error.response) {
-    return "Unable to reach the CloudSense-AI API server. Verify the backend is running on 127.0.0.1:8000.";
+    return `Unable to reach the CloudSense-AI API server (${API_ORIGIN}). Please check the backend service status.`;
   }
 
   const detail = error.response?.data?.detail;

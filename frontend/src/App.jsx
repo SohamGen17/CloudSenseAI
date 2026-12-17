@@ -14,7 +14,11 @@ import Machines from "./pages/Machines";
 import Predictions from "./pages/Predictions";
 import Register from "./pages/Register";
 import Settings from "./pages/Settings";
+import SuperAdminCatalog from "./pages/SuperAdminCatalog";
+import SuperAdminTenants from "./pages/SuperAdminTenants";
 import ProtectedRoute from "./routes/ProtectedRoute";
+import SuperAdminRoute from "./routes/SuperAdminRoute";
+import TenantRoute from "./routes/TenantRoute";
 import { getAccessToken } from "./utils/authStorage";
 
 function getInitialIntroPhase() {
@@ -26,8 +30,10 @@ function getInitialIntroPhase() {
 }
 
 function AppShell() {
-  const { welcomeState, startWelcomeFade, dismissWelcome } = useAuth();
+  const { isSuperAdmin, welcomeState, startWelcomeFade, dismissWelcome } = useAuth();
   const [introPhase, setIntroPhase] = useState(getInitialIntroPhase);
+
+  const defaultRoute = isSuperAdmin ? "/super-admin/tenants" : "/dashboard";
 
   const handleIntroFadingStart = useCallback(() => {
     setIntroPhase((prev) => (prev === "playing" ? "fading" : prev));
@@ -72,18 +78,32 @@ function AppShell() {
 
         <Route element={<ProtectedRoute />}>
           <Route element={<DashboardLayout />}>
-            <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/machines" element={<Machines />} />
-            <Route path="/machines/:machineId" element={<MachineDetails />} />
-            <Route path="/data-management" element={<DataManagement />} />
-            <Route path="/predictions" element={<Predictions />} />
-            <Route path="/alerts" element={<Alerts />} />
+            <Route element={<TenantRoute />}>
+              <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/machines" element={<Machines />} />
+              <Route path="/machines/:machineId" element={<MachineDetails />} />
+              <Route path="/data-management" element={<DataManagement />} />
+              <Route path="/predictions" element={<Predictions />} />
+              <Route path="/alerts" element={<Alerts />} />
+            </Route>
+
             <Route path="/settings" element={<Settings />} />
+
+            <Route element={<SuperAdminRoute />}>
+              <Route
+                path="/super-admin/tenants"
+                element={<SuperAdminTenants />}
+              />
+              <Route
+                path="/super-admin/catalog"
+                element={<SuperAdminCatalog />}
+              />
+            </Route>
           </Route>
         </Route>
 
-        <Route path="/" element={<Navigate to="/dashboard" replace />} />
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/" element={<Navigate to={defaultRoute} replace />} />
+        <Route path="*" element={<Navigate to={defaultRoute} replace />} />
       </Routes>
     </BrowserRouter>
   );

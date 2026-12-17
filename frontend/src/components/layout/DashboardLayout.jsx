@@ -3,13 +3,14 @@ import { RefreshCw, WifiOff } from "lucide-react";
 import { Outlet } from "react-router-dom";
 import { getAlerts } from "../../api/alertApi";
 import { checkBackendHealth } from "../../api/authApi";
+import { API_ORIGIN } from "../../api/axios";
 import { getMachines } from "../../api/machineApi";
 import { useAuth } from "../../context/AuthContext";
 import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
 
 export default function DashboardLayout() {
-  const { welcomeState } = useAuth();
+  const { isSuperAdmin, welcomeState } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openAlerts, setOpenAlerts] = useState([]);
   const [globalMachines, setGlobalMachines] = useState([]);
@@ -20,6 +21,7 @@ export default function DashboardLayout() {
   });
 
   const refreshGlobalAlerts = useCallback(async () => {
+    if (isSuperAdmin) return;
     try {
       const data = await getAlerts();
       const open = (data?.alerts || []).filter((item) => item.status === "OPEN");
@@ -27,16 +29,17 @@ export default function DashboardLayout() {
     } catch {
       // Page-level views handle detailed API error feedback
     }
-  }, []);
+  }, [isSuperAdmin]);
 
   const refreshGlobalMachines = useCallback(async () => {
+    if (isSuperAdmin) return;
     try {
       const data = await getMachines();
       setGlobalMachines(Array.isArray(data) ? data : []);
     } catch {
       // Handled per-page
     }
-  }, []);
+  }, [isSuperAdmin]);
 
   const recheckHealth = useCallback(async () => {
     setBackendHealth((prev) => ({ ...prev, checking: true }));
@@ -59,8 +62,13 @@ export default function DashboardLayout() {
   }, []);
 
   useEffect(() => {
-    refreshGlobalAlerts();
-    refreshGlobalMachines();
+    if (!isSuperAdmin) {
+      refreshGlobalAlerts();
+      refreshGlobalMachines();
+    } else {
+      setOpenAlerts([]);
+      setGlobalMachines([]);
+    }
     recheckHealth();
 
     const interval = setInterval(() => {
@@ -70,7 +78,7 @@ export default function DashboardLayout() {
     }, 30000);
 
     return () => clearInterval(interval);
-  }, [refreshGlobalAlerts, refreshGlobalMachines, recheckHealth]);
+  }, [isSuperAdmin, refreshGlobalAlerts, refreshGlobalMachines, recheckHealth]);
 
   const layoutMotionClass =
     welcomeState?.phase === "playing"
@@ -104,8 +112,8 @@ export default function DashboardLayout() {
                 <WifiOff className="h-4 w-4 text-red-400 shrink-0" />
                 <span>
                   CloudSense-AI API server appears unreachable at{" "}
-                  <code className="font-mono text-red-300">127.0.0.1:8000</code>.
-                  Verify the FastAPI backend is running.
+                  <code className="font-mono text-red-300">{API_ORIGIN}</code>.
+                  Verify the backend service is online.
                 </span>
               </div>
               <button

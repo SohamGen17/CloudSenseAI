@@ -19,11 +19,17 @@ class MachineType(Base):
 
     name = Column(
         String(100),
-        unique=True,
         nullable=False
     )
 
     description = Column(String(255))
+
+    organization_id = Column(
+        Integer,
+        ForeignKey("organizations.id"),
+        nullable=True,
+        index=True
+    )
 
     supported_parameters = Column(
         JSON,

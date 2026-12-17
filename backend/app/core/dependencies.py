@@ -1,10 +1,10 @@
-
 from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import decode_access_token
+from app.models.organization import Organization
 from app.models.user import User
 
 bearer_scheme = HTTPBearer()
@@ -43,4 +43,42 @@ def get_current_user(
             detail="User not found"
         )
 
+    organization = db.query(Organization).filter(
+        Organization.id == user.organization_id
+    ).first()
+
+    if not organization:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Organization account is unavailable"
+        )
+
+    if not organization.is_active and user.role != "super_admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Organization account is suspended. Contact platform administrator."
+        )
+
     return user
+
+
+def require_admin(
+    current_user: User = Depends(get_current_user)
+):
+    if current_user.role not in ("admin", "super_admin"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator privileges required"
+        )
+    return current_user
+
+
+def require_super_admin(
+    current_user: User = Depends(get_current_user)
+):
+    if current_user.role != "super_admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Super admin privileges required"
+        )
+    return current_user

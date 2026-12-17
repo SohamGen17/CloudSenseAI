@@ -1,8 +1,10 @@
 import {
   Activity,
   Bell,
+  Building2,
   Cpu,
   Database,
+  Globe,
   LayoutDashboard,
   RefreshCw,
   Settings,
@@ -21,6 +23,12 @@ const NAV_ITEMS = [
   { to: "/settings", label: "Settings", icon: Settings },
 ];
 
+const SUPER_ADMIN_ITEMS = [
+  { to: "/super-admin/tenants", label: "Tenant Directory", icon: Building2 },
+  { to: "/super-admin/catalog", label: "Global Catalog", icon: Globe },
+  { to: "/settings", label: "Settings", icon: Settings },
+];
+
 export default function Sidebar({
   openAlertsCount = 0,
   mobileOpen = false,
@@ -28,7 +36,7 @@ export default function Sidebar({
   backendHealth = { checking: true, online: true, latencyMs: null },
   onRecheckHealth,
 }) {
-  const { user } = useAuth();
+  const { user, isSuperAdmin } = useAuth();
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-[#0D1422] border-r border-slate-800/80">
@@ -47,48 +55,90 @@ export default function Sidebar({
 
       {/* Navigation */}
       <div className="flex-1 overflow-y-auto px-3 py-5">
-        <p className="px-3 mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
-          Platform Operations
-        </p>
-        <nav className="space-y-1">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                onClick={onCloseMobile}
-                className={({ isActive }) =>
-                  `group flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-all ${
-                    isActive
-                      ? "bg-[#3B82F6]/15 text-[#F8FAFC] border border-[#3B82F6]/30 shadow-sm"
-                      : "text-slate-400 border border-transparent hover:bg-slate-800/50 hover:text-slate-200"
-                  }`
-                }
-              >
-                {({ isActive }) => (
-                  <>
-                    <span className="flex items-center gap-3">
-                      <Icon
-                        className={`h-4 w-4 transition-colors ${
-                          isActive
-                            ? "text-[#38BDF8]"
-                            : "text-slate-400 group-hover:text-slate-200"
-                        }`}
-                      />
-                      <span>{item.label}</span>
-                    </span>
-                    {item.showAlertBadge && openAlertsCount > 0 && (
-                      <span className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-red-500/20 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-red-400 border border-red-500/30">
-                        {openAlertsCount}
-                      </span>
+        {isSuperAdmin ? (
+          <div>
+            <p className="px-3 mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#38BDF8]">
+              Platform Governance
+            </p>
+            <nav className="space-y-1">
+              {SUPER_ADMIN_ITEMS.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    onClick={onCloseMobile}
+                    className={({ isActive }) =>
+                      `group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all ${
+                        isActive
+                          ? "bg-[#06B6D4]/15 text-[#F8FAFC] border border-[#06B6D4]/35 shadow-sm"
+                          : "text-slate-400 border border-transparent hover:bg-slate-800/50 hover:text-slate-200"
+                      }`
+                    }
+                  >
+                    {({ isActive }) => (
+                      <>
+                        <Icon
+                          className={`h-4 w-4 transition-colors ${
+                            isActive
+                              ? "text-[#22D3EE]"
+                              : "text-slate-400 group-hover:text-slate-200"
+                          }`}
+                        />
+                        <span>{item.label}</span>
+                      </>
                     )}
-                  </>
-                )}
-              </NavLink>
-            );
-          })}
-        </nav>
+                  </NavLink>
+                );
+              })}
+            </nav>
+          </div>
+        ) : (
+          <div>
+            <p className="px-3 mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+              Platform Operations
+            </p>
+            <nav className="space-y-1">
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    onClick={onCloseMobile}
+                    className={({ isActive }) =>
+                      `group flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-all ${
+                        isActive
+                          ? "bg-[#3B82F6]/15 text-[#F8FAFC] border border-[#3B82F6]/30 shadow-sm"
+                          : "text-slate-400 border border-transparent hover:bg-slate-800/50 hover:text-slate-200"
+                      }`
+                    }
+                  >
+                    {({ isActive }) => (
+                      <>
+                        <span className="flex items-center gap-3">
+                          <Icon
+                            className={`h-4 w-4 transition-colors ${
+                              isActive
+                                ? "text-[#38BDF8]"
+                                : "text-slate-400 group-hover:text-slate-200"
+                            }`}
+                          />
+                          <span>{item.label}</span>
+                        </span>
+                        {item.showAlertBadge && openAlertsCount > 0 && (
+                          <span className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-red-500/20 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-red-400 border border-red-500/30">
+                            {openAlertsCount}
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </NavLink>
+                );
+              })}
+            </nav>
+          </div>
+        )}
       </div>
 
       {/* Tenant & API Health Footer */}
@@ -96,7 +146,7 @@ export default function Sidebar({
         <div className="rounded-lg bg-[#080D18] border border-slate-800/90 p-3">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-              Tenant Workspace
+              {isSuperAdmin ? "Super Admin" : "Tenant Workspace"}
             </span>
             <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-400">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />

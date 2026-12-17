@@ -5,6 +5,11 @@ export async function getMachineTypes() {
   return response.data;
 }
 
+export async function createMachineType(payload) {
+  const response = await apiClient.post("/machine-types", payload);
+  return response.data;
+}
+
 export async function getMachines() {
   const response = await apiClient.get("/machines");
   return response.data;

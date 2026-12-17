@@ -56,7 +56,8 @@ export function setAuthSession(loginResponse) {
     organization_id: loginResponse.organization_id,
     name: loginResponse.name,
     company_name: loginResponse.company_name,
-    role: payload?.role || "admin",
+    role: loginResponse.role || payload?.role || "admin",
+    email: loginResponse.email || null,
     token_type: loginResponse.token_type || "bearer",
     expires_at: payload?.exp ? payload.exp * 1000 : null,
   };

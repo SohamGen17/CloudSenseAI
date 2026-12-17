@@ -67,6 +67,14 @@ export function AuthProvider({ children }) {
     setWelcomeState(null);
   }, []);
 
+  const refreshSession = useCallback((sessionData) => {
+    const profile = setAuthSession(sessionData);
+    if (profile) {
+      setUser(profile);
+    }
+    return profile;
+  }, []);
+
   const register = useCallback(async (payload) => {
     const data = await registerCompany(payload);
     return data;
@@ -76,9 +84,11 @@ export function AuthProvider({ children }) {
     () => ({
       user,
       isAuthenticated: Boolean(user && getAccessToken()),
+      isSuperAdmin: user?.role === "super_admin",
       welcomeState,
       startWelcomeFade,
       dismissWelcome,
+      refreshSession,
       login,
       register,
       logout,
@@ -88,6 +98,7 @@ export function AuthProvider({ children }) {
       welcomeState,
       startWelcomeFade,
       dismissWelcome,
+      refreshSession,
       login,
       register,
       logout,

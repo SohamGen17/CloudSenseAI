@@ -18,7 +18,7 @@ import { formatRelativeTime } from "../../utils/formatters";
 import BrandMark from "../common/BrandMark";
 import StatusBadge from "../common/StatusBadge";
 
-const QUICK_ROUTES = [
+const BASE_ROUTES = [
   { label: "Overview Dashboard", path: "/dashboard", hint: "KPIs & Analytics", kind: "Module" },
   { label: "Registered Machines", path: "/machines", hint: "Asset Fleet", kind: "Module" },
   { label: "Data Management", path: "/data-management", hint: "CSV Upload & ML Train", kind: "Module" },
@@ -27,13 +27,19 @@ const QUICK_ROUTES = [
   { label: "Workspace Settings", path: "/settings", hint: "Org & API Diagnostics", kind: "Module" },
 ];
 
+const SUPER_ADMIN_ROUTES = [
+  { label: "Tenant Directory", path: "/super-admin/tenants", hint: "Organizations & Governance", kind: "Module" },
+  { label: "Global Catalog", path: "/super-admin/catalog", hint: "Shared Machine Categories", kind: "Module" },
+  { label: "Platform Settings", path: "/settings", hint: "Session & API Diagnostics", kind: "Module" },
+];
+
 export default function Topbar({
   onOpenMobileMenu,
   openAlertsCount = 0,
   recentOpenAlerts = [],
   machines = [],
 }) {
-  const { user, logout } = useAuth();
+  const { user, isSuperAdmin, logout } = useAuth();
   const navigate = useNavigate();
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -80,32 +86,36 @@ export default function Topbar({
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
 
-    const machineHits = machines
-      .filter((m) => {
-        const sensorKeys = Object.keys(m.parameters || {}).join(" ").toLowerCase();
-        return (
-          m.name.toLowerCase().includes(q) ||
-          String(m.id).includes(q) ||
-          sensorKeys.includes(q)
-        );
-      })
-      .slice(0, 5)
-      .map((m) => ({
-        label: m.name,
-        path: `/machines/${m.id}`,
-        hint: `ID #${m.id} • ${Object.keys(m.parameters || {}).join(", ")}`,
-        kind: "Machine",
-        status: m.status,
-      }));
+    const machineHits = isSuperAdmin
+      ? []
+      : machines
+          .filter((m) => {
+            const sensorKeys = Object.keys(m.parameters || {}).join(" ").toLowerCase();
+            return (
+              m.name.toLowerCase().includes(q) ||
+              String(m.id).includes(q) ||
+              sensorKeys.includes(q)
+            );
+          })
+          .slice(0, 5)
+          .map((m) => ({
+            label: m.name,
+            path: `/machines/${m.id}`,
+            hint: `ID #${m.id} • ${Object.keys(m.parameters || {}).join(", ")}`,
+            kind: "Machine",
+            status: m.status,
+          }));
 
-    const routeHits = QUICK_ROUTES.filter(
+    const availableRoutes = isSuperAdmin ? SUPER_ADMIN_ROUTES : BASE_ROUTES;
+
+    const routeHits = availableRoutes.filter(
       (item) =>
         item.label.toLowerCase().includes(q) ||
         item.hint.toLowerCase().includes(q)
     );
 
     return [...machineHits, ...routeHits];
-  }, [searchQuery, machines]);
+  }, [searchQuery, machines, isSuperAdmin]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -173,10 +183,21 @@ export default function Topbar({
         </div>
 
         <div className="hidden sm:flex items-center gap-2 rounded-lg bg-[#0D1422] border border-slate-800 px-3 py-1.5">
-          <Building2 className="h-3.5 w-3.5 text-[#06B6D4] shrink-0" />
-          <span className="text-xs font-medium text-slate-200 truncate max-w-[200px]">
-            {user?.company_name || "Industrial Tenant"}
-          </span>
+          {isSuperAdmin ? (
+            <>
+              <ShieldCheck className="h-3.5 w-3.5 text-[#22D3EE] shrink-0" />
+              <span className="text-xs font-medium text-slate-200 truncate max-w-[200px]">
+                Platform Governance
+              </span>
+            </>
+          ) : (
+            <>
+              <Building2 className="h-3.5 w-3.5 text-[#06B6D4] shrink-0" />
+              <span className="text-xs font-medium text-slate-200 truncate max-w-[200px]">
+                {user?.company_name || "Industrial Tenant"}
+              </span>
+            </>
+          )}
         </div>
       </div>
 
@@ -190,7 +211,11 @@ export default function Topbar({
           onFocus={() => setSearchFocused(true)}
           onChange={(e) => setSearchQuery(e.target.value)}
           onKeyDown={handleSearchKeyDown}
-          placeholder="Search machines, sensors, or modules..."
+          placeholder={
+            isSuperAdmin
+              ? "Search governance modules (tenants, catalog, settings)..."
+              : "Search machines, sensors, or modules..."
+          }
           className="w-full rounded-lg bg-[#0D1422] border border-slate-800 pl-9 pr-14 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-[#3B82F6]/60 focus:ring-1 focus:ring-[#3B82F6]/30 transition-colors"
         />
         <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded bg-slate-800/90 border border-slate-700/70 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
@@ -249,71 +274,73 @@ export default function Topbar({
 
       {/* Right: Notifications & Profile */}
       <div className="flex items-center gap-2 sm:gap-3">
-        {/* Notifications dropdown */}
-        <div ref={notifRef} className="relative">
-          <button
-            type="button"
-            onClick={() => setNotifOpen((prev) => !prev)}
-            className="relative flex h-9 w-9 items-center justify-center rounded-lg bg-[#0D1422] border border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white transition-colors"
-            aria-label="Open alert notifications"
-          >
-            <Bell className="h-4 w-4" />
-            {openAlertsCount > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 font-mono text-[10px] font-bold text-white shadow">
-                {openAlertsCount > 99 ? "99+" : openAlertsCount}
-              </span>
-            )}
-          </button>
+        {/* Notifications dropdown (tenant operators only) */}
+        {!isSuperAdmin && (
+          <div ref={notifRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setNotifOpen((prev) => !prev)}
+              className="relative flex h-9 w-9 items-center justify-center rounded-lg bg-[#0D1422] border border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white transition-colors"
+              aria-label="Open alert notifications"
+            >
+              <Bell className="h-4 w-4" />
+              {openAlertsCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 font-mono text-[10px] font-bold text-white shadow">
+                  {openAlertsCount > 99 ? "99+" : openAlertsCount}
+                </span>
+              )}
+            </button>
 
-          {notifOpen && (
-            <div className="absolute right-0 mt-2 w-80 rounded-xl bg-[#111C2D] border border-slate-700/60 shadow-panel overflow-hidden z-40">
-              <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
-                <div>
-                  <p className="text-xs font-semibold text-slate-100">
-                    Open Anomaly Alerts
-                  </p>
-                  <p className="text-[11px] text-slate-400">
-                    {openAlertsCount} active requiring triage
-                  </p>
-                </div>
-                <Link
-                  to="/alerts"
-                  onClick={() => setNotifOpen(false)}
-                  className="text-xs font-medium text-[#38BDF8] hover:underline"
-                >
-                  View all
-                </Link>
-              </div>
-
-              <div className="max-h-72 overflow-y-auto divide-y divide-slate-800/70">
-                {recentOpenAlerts.length === 0 ? (
-                  <div className="px-4 py-6 text-center text-xs text-slate-400">
-                    No open alerts at this time.
+            {notifOpen && (
+              <div className="absolute right-0 mt-2 w-80 rounded-xl bg-[#111C2D] border border-slate-700/60 shadow-panel overflow-hidden z-40">
+                <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+                  <div>
+                    <p className="text-xs font-semibold text-slate-100">
+                      Open Anomaly Alerts
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      {openAlertsCount} active requiring triage
+                    </p>
                   </div>
-                ) : (
-                  recentOpenAlerts.slice(0, 5).map((alert) => (
-                    <Link
-                      key={alert.id}
-                      to="/alerts"
-                      onClick={() => setNotifOpen(false)}
-                      className="block px-4 py-3 hover:bg-slate-800/50 transition-colors"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <StatusBadge value={alert.severity} showDot={false} />
-                        <span className="text-[11px] text-slate-500">
-                          {formatRelativeTime(alert.created_at)}
-                        </span>
-                      </div>
-                      <p className="mt-1.5 text-xs text-slate-200 line-clamp-2">
-                        {alert.message}
-                      </p>
-                    </Link>
-                  ))
-                )}
+                  <Link
+                    to="/alerts"
+                    onClick={() => setNotifOpen(false)}
+                    className="text-xs font-medium text-[#38BDF8] hover:underline"
+                  >
+                    View all
+                  </Link>
+                </div>
+
+                <div className="max-h-72 overflow-y-auto divide-y divide-slate-800/70">
+                  {recentOpenAlerts.length === 0 ? (
+                    <div className="px-4 py-6 text-center text-xs text-slate-400">
+                      No open alerts at this time.
+                    </div>
+                  ) : (
+                    recentOpenAlerts.slice(0, 5).map((alert) => (
+                      <Link
+                        key={alert.id}
+                        to="/alerts"
+                        onClick={() => setNotifOpen(false)}
+                        className="block px-4 py-3 hover:bg-slate-800/50 transition-colors"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <StatusBadge value={alert.severity} showDot={false} />
+                          <span className="text-[11px] text-slate-500">
+                            {formatRelativeTime(alert.created_at)}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-xs text-slate-200 line-clamp-2">
+                          {alert.message}
+                        </p>
+                      </Link>
+                    ))
+                  )}
+                </div>
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
 
         {/* User profile dropdown */}
         <div ref={profileRef} className="relative">

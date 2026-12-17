@@ -4,6 +4,7 @@ import {
   Cpu,
   Database,
   Eye,
+  Layers,
   LayoutGrid,
   List,
   Plus,
@@ -28,6 +29,7 @@ import {
   TableSkeleton,
 } from "../components/common/StateFeedback";
 import PageHeader from "../components/layout/PageHeader";
+import CreateMachineTypeModal from "../components/machines/CreateMachineTypeModal";
 import DeleteMachineModal from "../components/machines/DeleteMachineModal";
 import RegisterMachineModal from "../components/machines/RegisterMachineModal";
 import { formatNumber, formatParamLabel } from "../utils/formatters";
@@ -48,6 +50,9 @@ export default function Machines() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
+  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
+  const [preferredTypeId, setPreferredTypeId] = useState(null);
+  const [typesRefreshKey, setTypesRefreshKey] = useState(0);
   const [machineToDelete, setMachineToDelete] = useState(null);
   const [updatingStatusId, setUpdatingStatusId] = useState(null);
 
@@ -145,6 +150,14 @@ export default function Machines() {
                 className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
               />
               Refresh
+            </button>
+            <button
+              type="button"
+              onClick={() => setCategoryModalOpen(true)}
+              className="btn-secondary"
+            >
+              <Layers className="h-4 w-4 text-[#38BDF8]" />
+              New Category
             </button>
             <button
               type="button"
@@ -572,6 +585,10 @@ export default function Machines() {
       <RegisterMachineModal
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
+        preferredTypeId={preferredTypeId}
+        typesRefreshKey={typesRefreshKey}
+        suspendEscape={categoryModalOpen}
+        onOpenCreateCategory={() => setCategoryModalOpen(true)}
         onCreated={async () => {
           await Promise.all([
             fetchMachinesData(),
@@ -579,6 +596,18 @@ export default function Machines() {
               ? refreshGlobalMachines()
               : Promise.resolve(),
           ]);
+        }}
+      />
+
+      <CreateMachineTypeModal
+        isOpen={categoryModalOpen}
+        onClose={() => setCategoryModalOpen(false)}
+        onCreated={async (createdType) => {
+          if (createdType?.id) {
+            setPreferredTypeId(createdType.id);
+          }
+          setTypesRefreshKey((k) => k + 1);
+          await fetchMachinesData();
         }}
       />
 

@@ -16,7 +16,7 @@ import BrandMark from "../components/common/BrandMark";
 import { useAuth } from "../context/AuthContext";
 
 export default function Login({ introPhase = "done" }) {
-  const { login, isAuthenticated } = useAuth();
+  const { login, isAuthenticated, isSuperAdmin } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -27,10 +27,15 @@ export default function Login({ introPhase = "done" }) {
   const [errorMessage, setErrorMessage] = useState("");
 
   if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />;
+    return (
+      <Navigate
+        to={isSuperAdmin ? "/super-admin/tenants" : "/dashboard"}
+        replace
+      />
+    );
   }
 
-  const redirectTo = location.state?.from?.pathname || "/dashboard";
+  const requestedPath = location.state?.from?.pathname;
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -43,11 +48,21 @@ export default function Login({ introPhase = "done" }) {
 
     setSubmitting(true);
     try {
-      await login({
+      const profile = await login({
         email: email.trim(),
         password,
       });
-      navigate(redirectTo, { replace: true });
+
+      const isAdminUser = profile?.role === "super_admin";
+      const targetPath = isAdminUser
+        ? requestedPath?.startsWith("/super-admin") || requestedPath === "/settings"
+          ? requestedPath
+          : "/super-admin/tenants"
+        : requestedPath && !requestedPath.startsWith("/super-admin")
+          ? requestedPath
+          : "/dashboard";
+
+      navigate(targetPath, { replace: true });
     } catch (error) {
       setErrorMessage(
         extractApiError(error, "Authentication failed. Check your credentials.")

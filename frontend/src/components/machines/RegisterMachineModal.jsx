@@ -5,7 +5,15 @@ import { extractApiError } from "../../api/axios";
 import { getMachineTypes, registerMachine } from "../../api/machineApi";
 import { formatParamLabel } from "../../utils/formatters";
 
-export default function RegisterMachineModal({ isOpen, onClose, onCreated }) {
+export default function RegisterMachineModal({
+  isOpen,
+  onClose,
+  onCreated,
+  preferredTypeId = null,
+  typesRefreshKey = 0,
+  onOpenCreateCategory,
+  suspendEscape = false,
+}) {
   const nameInputRef = useRef(null);
   const [machineTypes, setMachineTypes] = useState([]);
   const [loadingTypes, setLoadingTypes] = useState(false);
@@ -24,7 +32,7 @@ export default function RegisterMachineModal({ isOpen, onClose, onCreated }) {
     }, 50);
 
     function handleKeyDown(event) {
-      if (event.key === "Escape" && !submitting) {
+      if (event.key === "Escape" && !submitting && !suspendEscape) {
         onClose();
       }
     }
@@ -34,7 +42,7 @@ export default function RegisterMachineModal({ isOpen, onClose, onCreated }) {
       clearTimeout(focusTimer);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isOpen, submitting, onClose]);
+  }, [isOpen, submitting, suspendEscape, onClose]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -49,10 +57,13 @@ export default function RegisterMachineModal({ isOpen, onClose, onCreated }) {
         const list = Array.isArray(types) ? types : [];
         setMachineTypes(list);
         if (list.length > 0) {
-          const first = list[0];
-          setSelectedTypeId(String(first.id));
+          const target =
+            (preferredTypeId &&
+              list.find((t) => String(t.id) === String(preferredTypeId))) ||
+            list[0];
+          setSelectedTypeId(String(target.id));
           const initialParams = {};
-          for (const param of first.supported_parameters || []) {
+          for (const param of target.supported_parameters || []) {
             initialParams[param.name] = param.unit;
           }
           setSelectedParams(initialParams);
@@ -71,7 +82,7 @@ export default function RegisterMachineModal({ isOpen, onClose, onCreated }) {
     return () => {
       active = false;
     };
-  }, [isOpen]);
+  }, [isOpen, typesRefreshKey, preferredTypeId]);
 
   if (!isOpen) return null;
 
@@ -203,12 +214,23 @@ export default function RegisterMachineModal({ isOpen, onClose, onCreated }) {
           </div>
 
           <div>
-            <label
-              htmlFor="machine-type-select"
-              className="block text-xs font-medium text-slate-300 mb-1.5"
-            >
-              Machine Category
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label
+                htmlFor="machine-type-select"
+                className="block text-xs font-medium text-slate-300"
+              >
+                Machine Category
+              </label>
+              {typeof onOpenCreateCategory === "function" && (
+                <button
+                  type="button"
+                  onClick={onOpenCreateCategory}
+                  className="text-[11px] font-medium text-[#38BDF8] hover:text-cyan-300 hover:underline"
+                >
+                  + New Category
+                </button>
+              )}
+            </div>
             <select
               id="machine-type-select"
               value={selectedTypeId}
@@ -223,15 +245,24 @@ export default function RegisterMachineModal({ isOpen, onClose, onCreated }) {
               ) : (
                 machineTypes.map((type) => (
                   <option key={type.id} value={type.id}>
-                    {type.name}
+                    {type.name} ({type.scope === "organization" ? "Private" : "Global"})
                   </option>
                 ))
               )}
             </select>
-            {activeType?.description && (
-              <p className="mt-1 text-[11px] text-slate-400">
-                {activeType.description}
-              </p>
+            {activeType && (
+              <div className="mt-1.5 flex items-center gap-2 text-[11px] text-slate-400">
+                <span
+                  className={`rounded px-1.5 py-0.5 font-mono text-[10px] uppercase border ${
+                    activeType.scope === "organization"
+                      ? "bg-blue-500/10 border-blue-500/30 text-blue-300"
+                      : "bg-cyan-500/10 border-cyan-500/30 text-cyan-300"
+                  }`}
+                >
+                  {activeType.scope === "organization" ? "Private" : "Global"}
+                </span>
+                {activeType.description && <span>{activeType.description}</span>}
+              </div>
             )}
           </div>
 
